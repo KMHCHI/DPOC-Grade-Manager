@@ -1,0 +1,1509 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DPOC 정기평가고사 및 성적 관리</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <!-- Google Fonts (Pretendard / Noto Sans KR) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- html2canvas & jsPDF (PDF 성적표 출력용) -->
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <style>
+    body { font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+    .fade-in { animation: fadeIn 0.2s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    /* 스크롤바 스타일 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- 전역 로딩 오버레이 -->
+  <div id="loading-overlay" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center">
+    <div class="bg-white rounded-2xl shadow-xl px-6 py-5 flex items-center gap-3.5 border border-slate-200">
+      <div class="w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+      <span id="loading-text" class="text-sm font-semibold text-slate-700">서버와 연결 중입니다...</span>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <!-- 커스텀 확인 모달 (alert/confirm 대체) -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm p-6 space-y-4 fade-in">
+      <h3 id="confirm-title" class="text-base font-bold text-slate-900">확인</h3>
+      <p id="confirm-message" class="text-sm text-slate-600 leading-relaxed"></p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="confirm-cancel" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition">취소</button>
+        <button id="confirm-ok" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 멤버 정보 수정 모달 -->
+  <div id="edit-member-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4 fade-in">
+      <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+          <i class="fa-solid fa-user-pen text-indigo-600"></i> 멤버 정보 수정
+        </h3>
+        <button id="btn-close-edit-member" class="text-slate-400 hover:text-slate-600 p-1">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+      <input type="hidden" id="edit-member-original-id" />
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">아이디</label>
+          <input id="edit-member-id" type="text"
+            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none" />
+          <p class="text-[11px] text-slate-400 mt-1">※ 아이디 변경 시 기존 성적 기록도 새 아이디로 자동 이전됩니다.</p>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">비밀번호</label>
+          <input id="edit-member-pw" type="text"
+            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">닉네임</label>
+          <input id="edit-member-name" type="text"
+            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">소속 계열</label>
+          <select id="edit-member-track"
+            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none">
+            <option value="일반">일반</option>
+            <option value="원신">원신</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+        <button id="btn-cancel-edit-member" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition">취소</button>
+        <button id="btn-save-edit-member" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition flex items-center gap-1.5">
+          <i class="fa-solid fa-check"></i> 저장하기
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1. 로그인 화면 -->
+  <div id="login-view" class="hidden min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-100 via-indigo-50/40 to-slate-100">
+    <div class="w-full max-w-md bg-white rounded-3xl shadow-xl border border-slate-200/80 p-8 space-y-6 fade-in">
+      <div class="text-center space-y-2">
+        <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-200 mb-1">
+          <i class="fa-solid fa-graduation-cap text-2xl"></i>
+        </div>
+        <h1 class="text-xl font-extrabold text-slate-900 tracking-tight">DPOC 정기평가고사 및 성적 관리</h1>
+        <p class="text-xs text-slate-500">안내받은 아이디와 비밀번호로 로그인하세요.</p>
+      </div>
+
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">아이디</label>
+          <div class="relative">
+            <i class="fa-solid fa-user text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 text-sm"></i>
+            <input id="login-id" type="text" required autocomplete="username" placeholder="아이디 입력"
+              class="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">비밀번호</label>
+          <div class="relative">
+            <i class="fa-solid fa-lock text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 text-sm"></i>
+            <input id="login-pw" type="password" required autocomplete="current-password" placeholder="비밀번호 입력"
+              class="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition" />
+          </div>
+        </div>
+        <p id="login-error" class="hidden text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5"></p>
+        <button type="submit" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md shadow-indigo-200 transition flex items-center justify-center gap-2">
+          <i class="fa-solid fa-right-to-bracket"></i> 로그인
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2. 메인 대시보드 -->
+  <div id="app-view" class="hidden flex-1 flex flex-col">
+    <!-- 상단 헤더 -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+            <i class="fa-solid fa-graduation-cap"></i>
+          </div>
+          <div class="min-w-0">
+            <h1 class="text-sm sm:text-base font-extrabold text-slate-900 truncate">DPOC 정기평가고사 및 성적 관리</h1>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <span id="header-user-badge" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-100"></span>
+          <button id="btn-refresh" title="서버 데이터 새로고침"
+            class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition flex items-center gap-1.5">
+            <i class="fa-solid fa-rotate-right"></i> <span class="hidden sm:inline">새로고침</span>
+          </button>
+          <button id="btn-logout"
+            class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition flex items-center gap-1.5">
+            <i class="fa-solid fa-right-from-bracket"></i> <span class="hidden sm:inline">로그아웃</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 탭 네비게이션 -->
+      <nav class="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto border-t border-slate-100">
+        <button data-tab="report" class="tab-btn px-4 py-3 text-sm font-semibold border-b-2 border-indigo-600 text-indigo-600 flex items-center gap-2 whitespace-nowrap transition">
+          <i class="fa-solid fa-chart-line"></i> 성적표 및 등수 조회
+        </button>
+        <button data-tab="admin-overview" class="tab-btn admin-only hidden px-4 py-3 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2 whitespace-nowrap transition">
+          <i class="fa-solid fa-ranking-star"></i> 전체 성적 현황
+        </button>
+        <button data-tab="admin-upload" class="tab-btn admin-only hidden px-4 py-3 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2 whitespace-nowrap transition">
+          <i class="fa-solid fa-keyboard"></i> 점수 직접 입력
+        </button>
+        <button data-tab="admin-exams" class="tab-btn admin-only hidden px-4 py-3 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2 whitespace-nowrap transition">
+          <i class="fa-solid fa-list-check"></i> 고사/문항 설정
+        </button>
+        <button data-tab="admin-members" class="tab-btn admin-only hidden px-4 py-3 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2 whitespace-nowrap transition">
+          <i class="fa-solid fa-users-gear"></i> 멤버 계정 관리
+        </button>
+      </nav>
+    </header>
+
+    <!-- 메인 컨텐츠 -->
+    <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 space-y-6">
+
+      <!-- [탭 1] 성적표 및 등수 조회 -->
+      <section id="tab-report" class="tab-panel space-y-6 fade-in">
+        <!-- 필터 카드 -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+              <i class="fa-solid fa-filter text-indigo-600"></i> 성적표 조회 조건
+            </h2>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-xl cursor-pointer select-none">
+                <input id="pdf-include-mc" type="checkbox" checked class="accent-indigo-600 w-3.5 h-3.5 rounded" />
+                객관식 정오답표 포함
+              </label>
+              <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-xl cursor-pointer select-none">
+                <input id="pdf-include-sa" type="checkbox" checked class="accent-indigo-600 w-3.5 h-3.5 rounded" />
+                서답형 배점표 포함
+              </label>
+              <button id="btn-export-pdf" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition flex items-center justify-center gap-2">
+                <i class="fa-solid fa-file-pdf"></i> PDF 성적표 다운로드
+              </button>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div id="report-member-wrap" class="hidden">
+              <label class="block text-xs font-semibold text-slate-500 mb-1">대상 멤버</label>
+              <select id="report-member-select" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium outline-none focus:ring-2 focus:ring-indigo-500"></select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-500 mb-1">조회 기준</label>
+              <select id="report-scope-select" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="exam">단일 시험별</option>
+                <option value="session">고사별</option>
+                <option value="half">반기별 (상/하반기)</option>
+              </select>
+            </div>
+            <div id="report-year-wrap">
+              <label class="block text-xs font-semibold text-slate-500 mb-1">연도</label>
+              <select id="report-year-select" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium outline-none focus:ring-2 focus:ring-indigo-500"></select>
+            </div>
+            <div id="report-session-wrap">
+              <label class="block text-xs font-semibold text-slate-500 mb-1">고사 구분</label>
+              <select id="report-session-select" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium outline-none focus:ring-2 focus:ring-indigo-500"></select>
+            </div>
+            <div id="report-half-wrap" class="hidden">
+              <label class="block text-xs font-semibold text-slate-500 mb-1">반기 구분</label>
+              <select id="report-half-select" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="상반기">상반기 (중간 + 기말)</option>
+                <option value="하반기">하반기 (중간 + 기말)</option>
+              </select>
+            </div>
+            <div id="report-exam-wrap">
+              <label class="block text-xs font-semibold text-slate-500 mb-1">시험 선택</label>
+              <select id="report-exam-select" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium outline-none focus:ring-2 focus:ring-indigo-500"></select>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI 카드 -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <p class="text-[11px] font-bold text-slate-400">객관식 점수</p>
+            <p id="kpi-mc" class="text-xl font-extrabold text-slate-900 mt-1">-</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <p class="text-[11px] font-bold text-slate-400">서답형 점수</p>
+            <p id="kpi-sa" class="text-xl font-extrabold text-slate-900 mt-1">-</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4 shadow-sm">
+            <p class="text-[11px] font-bold text-indigo-500">총점</p>
+            <p id="kpi-total" class="text-xl font-extrabold text-indigo-700 mt-1">-</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <p class="text-[11px] font-bold text-slate-400">득점률</p>
+            <p id="kpi-rate" class="text-lg font-extrabold text-slate-800 mt-1">-</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
+            <p class="text-[11px] font-bold text-emerald-600">계열 내 등수</p>
+            <p id="kpi-track-rank" class="text-xl font-extrabold text-emerald-700 mt-1">-</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-amber-200 bg-amber-50/40 p-4 shadow-sm">
+            <p class="text-[11px] font-bold text-amber-600">전체 등수</p>
+            <p id="kpi-overall-rank" class="text-xl font-extrabold text-amber-700 mt-1">-</p>
+          </div>
+        </div>
+
+        <!-- 상세 성적 내역 테이블 -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <h3 class="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-table-list text-indigo-600"></i> 상세 성적 내역 (미응시 과목 제외)
+          </h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 text-xs font-bold text-slate-500 bg-slate-50">
+                  <th class="py-2.5 px-3">연도/고사</th>
+                  <th class="py-2.5 px-3">시험명</th>
+                  <th class="py-2.5 px-3 text-right">객관식</th>
+                  <th class="py-2.5 px-3 text-right">서답형</th>
+                  <th class="py-2.5 px-3 text-right">총점</th>
+                  <th class="py-2.5 px-3 text-center">득점률</th>
+                  <th class="py-2.5 px-3 text-center">계열 등수</th>
+                  <th class="py-2.5 px-3 text-center">전체 등수</th>
+                </tr>
+              </thead>
+              <tbody id="report-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 문항별 정오답표 & 서답형 배점표 (단일 시험 선택 시 표시) -->
+        <div id="question-detail-section" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <h3 class="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
+              <i class="fa-solid fa-circle-check text-indigo-600"></i> 객관식 정오답표
+            </h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-slate-200 text-slate-500 bg-slate-50">
+                    <th class="py-2 px-2.5 text-center">번호</th>
+                    <th class="py-2 px-2.5 text-center">내 답</th>
+                    <th class="py-2 px-2.5 text-center">정답</th>
+                    <th class="py-2 px-2.5 text-center">결과</th>
+                    <th class="py-2 px-2.5 text-right">배점/획득</th>
+                  </tr>
+                </thead>
+                <tbody id="mc-detail-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <h3 class="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
+              <i class="fa-solid fa-pen-nib text-violet-600"></i> 서답형 문항별 배점표 <span class="text-[11px] font-normal text-slate-400">(정답 미표시)</span>
+            </h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-slate-200 text-slate-500 bg-slate-50">
+                    <th class="py-2 px-3 text-center">문항</th>
+                    <th class="py-2 px-3 text-right">만점</th>
+                    <th class="py-2 px-3 text-right">획득 점수</th>
+                  </tr>
+                </thead>
+                <tbody id="sa-detail-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 성적 추이 그래프 -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <h3 class="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-chart-area text-indigo-600"></i> 고사별 성적 추이 (득점률 %)
+          </h3>
+          <div class="h-64 relative">
+            <canvas id="trend-chart"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- [탭 2] 관리자: 전체 성적 현황 -->
+      <section id="tab-admin-overview" class="tab-panel hidden space-y-6 fade-in">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+              <i class="fa-solid fa-ranking-star text-amber-500"></i> 전체 멤버 석차 현황 (미응시 제외)
+            </h2>
+            <div class="flex flex-wrap gap-2">
+              <select id="overview-scope-select" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="exam">시험별 석차</option>
+                <option value="session">고사별 석차</option>
+                <option value="total">전체 총합 석차</option>
+              </select>
+              <select id="overview-session-select" class="hidden px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500"></select>
+              <select id="overview-exam-select" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500"></select>
+              <select id="overview-track-filter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="ALL">전체 계열</option>
+                <option value="일반">일반</option>
+                <option value="원신">원신</option>
+              </select>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 text-xs font-bold text-slate-500 bg-slate-50">
+                  <th class="py-2.5 px-3 text-center">전체 등수</th>
+                  <th class="py-2.5 px-3 text-center">계열 등수</th>
+                  <th class="py-2.5 px-3">아이디</th>
+                  <th class="py-2.5 px-3">닉네임</th>
+                  <th class="py-2.5 px-3">소속 계열</th>
+                  <th class="py-2.5 px-3 text-right">객관식</th>
+                  <th class="py-2.5 px-3 text-right">서답형</th>
+                  <th class="py-2.5 px-3 text-right">총점</th>
+                  <th class="py-2.5 px-3 text-center">PDF</th>
+                </tr>
+              </thead>
+              <tbody id="overview-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- [탭 3] 관리자: 점수 직접 입력 -->
+      <section id="tab-admin-upload" class="tab-panel hidden space-y-6 fade-in">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6 space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i class="fa-solid fa-keyboard text-indigo-600"></i> 점수 직접 입력 및 자동 채점
+              </h2>
+              <p class="text-xs text-slate-500 mt-1">시험과 멤버를 선택한 뒤 객관식 마킹과 서답형 점수를 직접 입력하고 저장하세요.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <select id="upload-exam-select" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium outline-none focus:ring-2 focus:ring-indigo-500"></select>
+              <select id="direct-member-select" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium outline-none focus:ring-2 focus:ring-indigo-500"></select>
+            </div>
+          </div>
+
+          <div id="direct-entry-empty" class="py-12 text-center text-slate-400 text-sm">
+            상단에서 시험과 대상 멤버를 선택하세요.
+          </div>
+
+          <div id="direct-entry-form-wrap" class="hidden space-y-5">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div class="space-y-2.5">
+                <h3 class="text-sm font-bold text-slate-800 flex items-center justify-between">
+                  <span>객관식 답안 입력 <span class="text-xs font-normal text-slate-500">(복수정답은 쉼표 구분, 예: 1,3)</span></span>
+                  <span id="direct-mc-preview" class="text-xs font-semibold text-indigo-600"></span>
+                </h3>
+                <div id="direct-mc-inputs" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1"></div>
+              </div>
+              <div class="space-y-2.5">
+                <h3 class="text-sm font-bold text-slate-800 flex items-center justify-between">
+                  <span>서답형 점수 입력</span>
+                  <span id="direct-sa-preview" class="text-xs font-semibold text-violet-600"></span>
+                </h3>
+                <div id="direct-sa-inputs" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1"></div>
+              </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-slate-200">
+              <p class="text-sm font-bold text-slate-800">
+                현재 입력 합계: <span id="direct-total-preview" class="text-indigo-600 text-base">0점</span>
+              </p>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="btn-delete-direct-score" class="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-sm font-semibold transition flex items-center gap-2">
+                  <i class="fa-solid fa-trash-can"></i> 기록 삭제(미응시 처리)
+                </button>
+                <button type="button" id="btn-save-direct-score" class="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition flex items-center gap-2">
+                  <i class="fa-solid fa-cloud-arrow-up"></i> 서버에 점수 저장
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- [탭 4] 관리자: 고사/문항 설정 -->
+      <section id="tab-admin-exams" class="tab-panel hidden space-y-6 fade-in">
+        <!-- 새 시험 등록 -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <h2 class="text-base font-bold text-slate-900 mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-plus-circle text-indigo-600"></i> 새 시험 등록
+          </h2>
+          <form id="new-exam-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 mb-1">연도</label>
+              <input id="new-exam-year" type="number" required value="2026"
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 mb-1">고사 구분</label>
+              <select id="new-exam-session" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="상반기 중간고사">상반기 중간고사</option>
+                <option value="상반기 기말고사">상반기 기말고사</option>
+                <option value="하반기 중간고사">하반기 중간고사</option>
+                <option value="하반기 기말고사">하반기 기말고사</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 mb-1">시험 이름</label>
+              <input id="new-exam-subject" type="text" required placeholder="예: 1차 평가"
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 mb-1">대상 계열</label>
+              <select id="new-exam-track" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="공통">공통 (전체 계열)</option>
+                <option value="일반">일반</option>
+                <option value="원신">원신</option>
+              </select>
+            </div>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold transition">
+              시험 추가
+            </button>
+          </form>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <!-- 등록된 시험 목록 (연도/고사별 그룹핑) -->
+          <div class="lg:col-span-4 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-slate-900">등록된 시험 목록</h3>
+            </div>
+            <div id="exam-list-container" class="space-y-2.5 max-h-[540px] overflow-y-auto pr-1"></div>
+          </div>
+
+          <!-- 시험 기본 정보 및 문항/배점/정답 편집기 -->
+          <div class="lg:col-span-8 bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <div id="exam-config-empty" class="py-16 text-center text-slate-400 text-sm">
+              왼쪽 목록에서 설정할 시험을 선택하세요.
+            </div>
+            <div id="exam-config-editor" class="hidden space-y-5">
+              <!-- 기본 정보 수정 -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">연도</label>
+                  <input id="config-exam-year" type="number"
+                    class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-sm font-semibold" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">소속 고사</label>
+                  <select id="config-exam-session"
+                    class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-sm font-semibold">
+                    <option value="상반기 중간고사">상반기 중간고사</option>
+                    <option value="상반기 기말고사">상반기 기말고사</option>
+                    <option value="하반기 중간고사">하반기 중간고사</option>
+                    <option value="하반기 기말고사">하반기 기말고사</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">시험 이름</label>
+                  <input id="config-exam-subject" type="text"
+                    class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-sm font-semibold" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">대상 계열</label>
+                  <select id="config-exam-track"
+                    class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-sm font-semibold">
+                    <option value="공통">공통 (전체 계열)</option>
+                    <option value="일반">일반</option>
+                    <option value="원신">원신</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- 문항 수 조절 -->
+              <div class="grid grid-cols-2 gap-4">
+                <div class="flex items-center justify-between p-3 bg-indigo-50/50 border border-indigo-100 rounded-xl">
+                  <span class="text-xs font-bold text-indigo-800">객관식 문항 수</span>
+                  <input id="config-mc-count" type="number" min="0" max="100"
+                    class="w-20 px-2 py-1 text-right bg-white border border-indigo-200 rounded-lg text-sm font-bold" />
+                </div>
+                <div class="flex items-center justify-between p-3 bg-violet-50/50 border border-violet-100 rounded-xl">
+                  <span class="text-xs font-bold text-violet-800">서답형 문항 수</span>
+                  <input id="config-sa-count" type="number" min="0" max="50"
+                    class="w-20 px-2 py-1 text-right bg-white border border-violet-200 rounded-lg text-sm font-bold" />
+                </div>
+              </div>
+
+              <!-- 객관식 문항 테이블 -->
+              <div>
+                <h4 class="text-xs font-bold text-slate-700 mb-2">객관식 문항별 배점 및 정답 (복수정답은 쉼표로 구분, 예: 1,3)</h4>
+                <div id="config-mc-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-1"></div>
+              </div>
+
+              <!-- 서답형 문항 테이블 -->
+              <div>
+                <h4 class="text-xs font-bold text-slate-700 mb-2">서답형 문항별 배점</h4>
+                <div id="config-sa-list" class="grid grid-cols-2 sm:grid-cols-4 gap-2 max-h-48 overflow-y-auto pr-1"></div>
+              </div>
+
+              <div class="flex items-center justify-between pt-4 border-t border-slate-200">
+                <button id="btn-delete-exam" class="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold transition flex items-center gap-1.5">
+                  <i class="fa-solid fa-trash-can"></i> 시험 삭제
+                </button>
+                <button id="btn-save-exam-config" class="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm transition flex items-center gap-2">
+                  <i class="fa-solid fa-floppy-disk"></i> 설정 저장
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- [탭 5] 관리자: 멤버 계정 관리 -->
+      <section id="tab-admin-members" class="tab-panel hidden space-y-6 fade-in">
+        <!-- 새 멤버 등록 -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <h2 class="text-base font-bold text-slate-900 mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-user-plus text-indigo-600"></i> 새 멤버 계정 등록
+          </h2>
+          <form id="new-member-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">아이디</label>
+              <input id="new-member-id" type="text" required placeholder="영문/숫자"
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">비밀번호</label>
+              <input id="new-member-pw" type="text" required placeholder="비밀번호"
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">닉네임</label>
+              <input id="new-member-name" type="text" required placeholder="닉네임"
+                class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">소속 계열</label>
+              <select id="new-member-track" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="일반">일반</option>
+                <option value="원신">원신</option>
+              </select>
+            </div>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold transition">
+              계정 등록
+            </button>
+          </form>
+        </div>
+
+        <!-- 등록된 멤버 목록 -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <h3 class="text-sm font-bold text-slate-900 mb-3">등록된 멤버 목록</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 text-xs font-bold text-slate-500 bg-slate-50">
+                  <th class="py-2.5 px-3">아이디</th>
+                  <th class="py-2.5 px-3">비밀번호</th>
+                  <th class="py-2.5 px-3">닉네임</th>
+                  <th class="py-2.5 px-3">소속 계열</th>
+                  <th class="py-2.5 px-3">권한</th>
+                  <th class="py-2.5 px-3 text-center">관리</th>
+                </tr>
+              </thead>
+              <tbody id="members-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-400">
+      © DPOC 정기평가고사 및 성적 관리
+    </footer>
+  </div>
+
+  <!-- PDF 렌더링용 숨김 영역 -->
+  <div id="pdf-render-area" class="fixed -left-[9999px] top-0 w-[794px] bg-white text-slate-900 p-10"></div>
+
+  <script>
+    // =========================================================================
+    // Google Apps Script 웹 앱 URL (배포한 URL로 교체하세요)
+    // =========================================================================
+    const GAS_URL = 'https://script.google.com/macros/s/AKfycbwWGHSlcEx66yYKHQGzHKS4aWSAduddMthQ9IsImJouPnCg4mRjf6nmE28julGy4EM/exec';
+
+    const SESSIONS = ['상반기 중간고사', '상반기 기말고사', '하반기 중간고사', '하반기 기말고사'];
+
+    const state = {
+      currentUser: null,
+      members: [],
+      exams: [],
+      scores: [],
+      selectedExamId: null,
+      trendChart: null,
+    };
+
+    // =========================================================================
+    // 공통 유틸리티 (로딩, 토스트, HTML 이스케이프, 확인 모달)
+    // =========================================================================
+    function setLoading(show, text = '처리 중입니다...') {
+      const overlay = document.getElementById('loading-overlay');
+      const label = document.getElementById('loading-text');
+      if (label) label.textContent = text;
+      if (overlay) overlay.classList.toggle('hidden', !show);
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const colors = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        warning: 'bg-amber-500 text-white',
+        info: 'bg-slate-900 text-white',
+      };
+      const el = document.createElement('div');
+      el.className = `px-4 py-3 rounded-xl shadow-lg text-xs font-semibold fade-in ${colors[type] || colors.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => { el.remove(); }, 3200);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function normalizeAnswerSet(raw) {
+      return String(raw ?? '')
+        .split(/[,\s]+/)
+        .map(s => s.trim())
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+        .join(',');
+    }
+
+    function getExamMax(exam) {
+      const mcMax = (exam?.mcQuestions || []).reduce((acc, q) => acc + (Number(q.points) || 0), 0);
+      const saMax = (exam?.saQuestions || []).reduce((acc, q) => acc + (Number(q.points) || 0), 0);
+      return { mcMax, saMax, totalMax: mcMax + saMax };
+    }
+
+    function hasAnyMarking(score) {
+      if (!score) return false;
+      const hasMc = (score.mcAnswers || []).some(a => String(a ?? '').trim() !== '');
+      const hasSa = (score.saScores || []).some(s => Number(s) > 0);
+      return hasMc || hasSa;
+    }
+
+    // 소수점 부동소수점 오차(예: 25.619999999999997) 방지
+    function formatScore(val) {
+      const n = Number(val) || 0;
+      return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+    }
+
+    function computeRanks(entries) {
+      const sorted = [...entries].sort((a, b) => b.total - a.total);
+      const overallMap = {};
+      sorted.forEach((item, idx) => {
+        if (idx > 0 && item.total === sorted[idx - 1].total) {
+          overallMap[item.memberId] = overallMap[sorted[idx - 1].memberId];
+        } else {
+          overallMap[item.memberId] = idx + 1;
+        }
+      });
+
+      const trackMap = {};
+      const byTrack = {};
+      sorted.forEach(item => {
+        const t = item.track || '일반';
+        if (!byTrack[t]) byTrack[t] = [];
+        byTrack[t].push(item);
+      });
+      Object.values(byTrack).forEach(list => {
+        list.forEach((item, idx) => {
+          if (idx > 0 && item.total === list[idx - 1].total) {
+            trackMap[item.memberId] = trackMap[list[idx - 1].memberId];
+          } else {
+            trackMap[item.memberId] = idx + 1;
+          }
+        });
+      });
+
+      return { overallMap, trackMap };
+    }
+
+    // =========================================================================
+    // Google Apps Script API 통신
+    // =========================================================================
+    async function gasPost(payload) {
+      if (!GAS_URL) {
+        showToast('GAS_URL이 설정되지 않았습니다. (로컬 미리보기 모드)', 'warning');
+        return { ok: true };
+      }
+      const res = await fetch(GAS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+      });
+      return await res.json();
+    }
+
+    async function loadAllFromGAS() {
+      if (!GAS_URL) {
+        if (!state.members.length) {
+          state.members = [{ id: 'admin', pw: 'admin123', name: '관리자', role: 'admin', track: '관리자' }];
+        }
+        if (state.currentUser) renderAll();
+        return;
+      }
+      const res = await fetch(GAS_URL);
+      const data = await res.json();
+      state.members = data.members || [];
+      if (!state.members.some(m => m.role === 'admin')) {
+        state.members.unshift({ id: 'admin', pw: 'admin123', name: '관리자', role: 'admin', track: '관리자' });
+      }
+      state.exams = (data.exams || []).sort((a, b) => {
+        if (Number(a.year) !== Number(b.year)) return Number(b.year) - Number(a.year);
+        const si = SESSIONS.indexOf(a.session) - SESSIONS.indexOf(b.session);
+        return si !== 0 ? si : String(a.subject).localeCompare(String(b.subject));
+      });
+      state.scores = data.scores || [];
+      if (state.currentUser) renderAll();
+    }
+
+    function getTargetExamsForReport() {
+      const scope = document.getElementById('report-scope-select').value;
+      const year = document.getElementById('report-year-select').value;
+      const session = document.getElementById('report-session-select').value;
+      const half = document.getElementById('report-half-select').value;
+      const examId = document.getElementById('report-exam-select').value;
+
+      if (scope === 'exam') return state.exams.filter(e => e.id === examId);
+      if (scope === 'session') return state.exams.filter(e => String(e.year) === String(year) && e.session === session);
+      return state.exams.filter(e => String(e.year) === String(year) && String(e.session).startsWith(half));
+    }
+
+    function renderAll() {
+      if (!state.currentUser) return;
+      const badge = document.getElementById('header-user-badge');
+      if (badge) {
+        badge.textContent = `${state.currentUser.name} (${state.currentUser.role === 'admin' ? '관리자' : state.currentUser.track})`;
+      }
+      const isAdmin = state.currentUser.role === 'admin';
+      document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('hidden', !isAdmin));
+      document.getElementById('report-member-wrap').classList.toggle('hidden', !isAdmin);
+
+      // 연도/고사/시험 셀렉트 채우기
+      const years = [...new Set(state.exams.map(e => String(e.year)))].sort((a, b) => b.localeCompare(a));
+      const yearSel = document.getElementById('report-year-select');
+      yearSel.innerHTML = years.length
+        ? years.map(y => `<option value="${y}">${y}년</option>`).join('')
+        : `<option value="${new Date().getFullYear()}">${new Date().getFullYear()}년</option>`;
+
+      const sessSel = document.getElementById('report-session-select');
+      sessSel.innerHTML = SESSIONS.map(s => `<option value="${s}">${s}</option>`).join('');
+
+      const examSel = document.getElementById('report-exam-select');
+      examSel.innerHTML = state.exams.length
+        ? state.exams.map(e => `<option value="${escapeHtml(e.id)}">[${e.year} ${escapeHtml(e.session)}] ${escapeHtml(e.subject)}</option>`).join('')
+        : `<option value="">등록된 시험 없음</option>`;
+
+      if (isAdmin) {
+        const normalMembers = state.members.filter(m => m.role !== 'admin');
+        document.getElementById('report-member-select').innerHTML = normalMembers.length
+          ? normalMembers.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)} (${escapeHtml(m.id)} / ${escapeHtml(m.track)})</option>`).join('')
+          : `<option value="">등록된 멤버 없음</option>`;
+        renderOverview();
+        renderDirectEntryControls();
+        renderExams();
+        renderMembers();
+      }
+      renderReport();
+    }
+
+    function renderReport() {
+      const targetId = state.currentUser?.role === 'admin'
+        ? document.getElementById('report-member-select').value
+        : state.currentUser?.id;
+      const scope = document.getElementById('report-scope-select').value;
+      document.getElementById('report-year-wrap').classList.toggle('hidden', scope === 'exam');
+      document.getElementById('report-session-wrap').classList.toggle('hidden', scope !== 'session');
+      document.getElementById('report-half-wrap').classList.toggle('hidden', scope !== 'half');
+      document.getElementById('report-exam-wrap').classList.toggle('hidden', scope !== 'exam');
+
+      const member = state.members.find(m => m.id === targetId);
+      const targetExams = getTargetExamsForReport();
+      const attended = member
+        ? targetExams.filter(ex => hasAnyMarking(state.scores.find(s => s.examId === ex.id && s.memberId === member.id)))
+        : [];
+
+      let mcSum = 0, saSum = 0, totalSum = 0, mcMaxSum = 0, saMaxSum = 0, totalMaxSum = 0;
+      attended.forEach(ex => {
+        const sc = state.scores.find(s => s.examId === ex.id && s.memberId === member.id);
+        const mx = getExamMax(ex);
+        mcSum += sc.mcTotal; saSum += sc.saTotal; totalSum += sc.total;
+        mcMaxSum += mx.mcMax; saMaxSum += mx.saMax; totalMaxSum += mx.totalMax;
+      });
+      // 핵심 수정: 본인이 응시한 시험(attended)이 아니라 조회 범위 전체 시험(targetExams) 기준으로 모든 멤버 등수 산출
+      const aggEntries = state.members.filter(m => m.role !== 'admin').map(m => {
+        let mTotal = 0, hasScore = false;
+        targetExams.forEach(ex => {
+          const sc = state.scores.find(s => s.examId === ex.id && s.memberId === m.id);
+          if (hasAnyMarking(sc)) { mTotal += Number(sc.total) || 0; hasScore = true; }
+        });
+        return hasScore ? { memberId: m.id, track: m.track, total: mTotal } : null;
+      }).filter(Boolean);
+      const aggRanks = computeRanks(aggEntries);
+
+      document.getElementById('kpi-mc').textContent = attended.length ? `${formatScore(mcSum)} / ${formatScore(mcMaxSum)}` : '-';
+      document.getElementById('kpi-sa').textContent = attended.length ? `${formatScore(saSum)} / ${formatScore(saMaxSum)}` : '-';
+      document.getElementById('kpi-total').textContent = attended.length ? `${formatScore(totalSum)} / ${formatScore(totalMaxSum)}` : '-';
+      document.getElementById('kpi-rate').textContent = attended.length && totalMaxSum ? `${((totalSum / totalMaxSum) * 100).toFixed(1)}%` : '-';
+      document.getElementById('kpi-track-rank').textContent = member && aggRanks.trackMap[member.id] ? `${aggRanks.trackMap[member.id]}위` : '-';
+      document.getElementById('kpi-overall-rank').textContent = member && aggRanks.overallMap[member.id] ? `${aggRanks.overallMap[member.id]}위` : '-';
+
+      const tbody = document.getElementById('report-table-body');
+      tbody.innerHTML = attended.length ? attended.map(ex => {
+        const exScores = state.scores.filter(s => s.examId === ex.id && hasAnyMarking(s));
+        const ranks = computeRanks(exScores.map(sc => ({ memberId: sc.memberId, track: state.members.find(m => m.id === sc.memberId)?.track || '일반', total: Number(sc.total) || 0 })));
+        const mySc = exScores.find(s => s.memberId === member.id);
+        const mx = getExamMax(ex);
+        const rate = mx.totalMax ? ((mySc.total / mx.totalMax) * 100).toFixed(1) : '0.0';
+        return `
+          <tr>
+            <td class="py-2.5 px-3">${ex.year}년 ${escapeHtml(ex.session)}</td>
+            <td class="py-2.5 px-3 font-bold">${escapeHtml(ex.subject)}</td>
+            <td class="py-2.5 px-3 text-right">${formatScore(mySc.mcTotal)}/${formatScore(mx.mcMax)}</td>
+            <td class="py-2.5 px-3 text-right">${formatScore(mySc.saTotal)}/${formatScore(mx.saMax)}</td>
+            <td class="py-2.5 px-3 text-right font-bold text-indigo-700">${formatScore(mySc.total)}/${formatScore(mx.totalMax)}</td>
+            <td class="py-2.5 px-3 text-center">${rate}%</td>
+            <td class="py-2.5 px-3 text-center">${ranks.trackMap[member.id] || '-'}위</td>
+            <td class="py-2.5 px-3 text-center">${ranks.overallMap[member.id] || '-'}위</td>
+          </tr>`;
+      }).join('') : `<tr><td colspan="8" class="py-8 text-center text-slate-400 text-xs">응시한 성적 내역이 없습니다.</td></tr>`;
+
+      const detailSection = document.getElementById('question-detail-section');
+      if (scope === 'exam' && attended.length === 1) {
+        detailSection.classList.remove('hidden');
+        const ex = attended[0];
+        const mySc = state.scores.find(s => s.examId === ex.id && s.memberId === member.id);
+        document.getElementById('mc-detail-body').innerHTML = (ex.mcQuestions || []).map((q, i) => {
+          const userAns = String(mySc?.mcAnswers?.[i] ?? '').trim();
+          const ok = userAns && normalizeAnswerSet(userAns) === normalizeAnswerSet(q.answer);
+          return `<tr class="${ok ? '' : 'bg-rose-50/70'}">
+            <td class="py-2 px-2.5 text-center font-bold">${q.no}</td>
+            <td class="py-2 px-2.5 text-center font-mono">${escapeHtml(userAns || '-')}</td>
+            <td class="py-2 px-2.5 text-center font-mono font-bold text-indigo-600">${escapeHtml(q.answer)}</td>
+            <td class="py-2 px-2.5 text-center font-bold ${ok ? 'text-emerald-600' : 'text-rose-600'}">${ok ? 'O' : 'X'}</td>
+            <td class="py-2 px-2.5 text-right">${ok ? q.points : 0} / ${q.points}</td>
+          </tr>`;
+        }).join('');
+        document.getElementById('sa-detail-body').innerHTML = (ex.saQuestions || []).map((q, i) => `
+          <tr>
+            <td class="py-2 px-3 text-center font-bold">서답형 ${q.no}</td>
+            <td class="py-2 px-3 text-right text-slate-500">${q.points}점</td>
+            <td class="py-2 px-3 text-right font-bold text-violet-700">${Number(mySc?.saScores?.[i]) || 0}점</td>
+          </tr>`).join('');
+      } else {
+        detailSection.classList.add('hidden');
+      }
+    }
+
+    // 로그인 / 로그아웃 / 새로고침 / 탭 전환 이벤트
+    document.getElementById('login-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const id = document.getElementById('login-id').value.trim();
+      const pw = document.getElementById('login-pw').value.trim();
+      const errEl = document.getElementById('login-error');
+      const user = state.members.find(m => m.id === id && m.pw === pw);
+      if (!user) {
+        errEl.textContent = '아이디 또는 비밀번호가 일치하지 않습니다.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      errEl.classList.add('hidden');
+      state.currentUser = user;
+      document.getElementById('login-view').classList.add('hidden');
+      document.getElementById('app-view').classList.remove('hidden');
+      renderAll();
+    });
+
+    document.getElementById('btn-logout').addEventListener('click', () => {
+      state.currentUser = null;
+      document.getElementById('app-view').classList.add('hidden');
+      document.getElementById('login-view').classList.remove('hidden');
+      document.getElementById('login-form').reset();
+    });
+
+    document.getElementById('btn-refresh').addEventListener('click', async () => {
+      setLoading(true, '데이터를 새로고침하는 중입니다...');
+      try { await loadAllFromGAS(); showToast('최신 데이터를 불러왔습니다.', 'success'); }
+      catch (err) { console.error(err); showToast('새로고침에 실패했습니다.', 'error'); }
+      finally { setLoading(false); }
+    });
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach(b => {
+          b.classList.toggle('border-indigo-600', b === btn);
+          b.classList.toggle('text-indigo-600', b === btn);
+          b.classList.toggle('border-transparent', b !== btn);
+          b.classList.toggle('text-slate-500', b !== btn);
+        });
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== `tab-${tab}`));
+      });
+    });
+
+    ['report-member-select', 'report-scope-select', 'report-year-select', 'report-session-select', 'report-half-select', 'report-exam-select']
+      .forEach(id => document.getElementById(id)?.addEventListener('change', renderReport));
+
+    // =========================================================================
+    // [관리자 탭 2] 전체 성적 현황
+    // =========================================================================
+    function renderOverview() {
+      const scopeSel = document.getElementById('overview-scope-select');
+      const sessSel = document.getElementById('overview-session-select');
+      const examSel = document.getElementById('overview-exam-select');
+      const trackFilter = document.getElementById('overview-track-filter').value;
+      if (!scopeSel) return;
+
+      const sessionKeys = [...new Set(state.exams.map(e => `${e.year}||${e.session}`))];
+      if (!sessSel.options.length || sessSel.options.length !== sessionKeys.length) {
+        sessSel.innerHTML = sessionKeys.map(k => {
+          const [y, s] = k.split('||');
+          return `<option value="${escapeHtml(k)}">${y}년 ${escapeHtml(s)}</option>`;
+        }).join('') || `<option value="">고사 없음</option>`;
+      }
+      if (!examSel.options.length || examSel.options.length !== state.exams.length) {
+        examSel.innerHTML = state.exams.map(e => `<option value="${escapeHtml(e.id)}">[${e.year} ${escapeHtml(e.session)}] ${escapeHtml(e.subject)}</option>`).join('') || `<option value="">시험 없음</option>`;
+      }
+
+      const scope = scopeSel.value;
+      sessSel.classList.toggle('hidden', scope !== 'session');
+      examSel.classList.toggle('hidden', scope !== 'exam');
+
+      let targetExams = [];
+      if (scope === 'exam') {
+        targetExams = state.exams.filter(e => e.id === examSel.value);
+      } else if (scope === 'session') {
+        const [y, s] = (sessSel.value || '').split('||');
+        targetExams = state.exams.filter(e => String(e.year) === y && e.session === s);
+      } else {
+        targetExams = [...state.exams];
+      }
+
+      const entries = state.members.filter(m => m.role !== 'admin').map(m => {
+        let mc = 0, sa = 0, total = 0, hasScore = false;
+        targetExams.forEach(ex => {
+          const sc = state.scores.find(s => s.examId === ex.id && s.memberId === m.id);
+          if (hasAnyMarking(sc)) {
+            mc += Number(sc.mcTotal) || 0;
+            sa += Number(sc.saTotal) || 0;
+            total += Number(sc.total) || 0;
+            hasScore = true;
+          }
+        });
+        return hasScore ? { memberId: m.id, name: m.name, track: m.track, mc, sa, total } : null;
+      }).filter(Boolean);
+
+      const ranks = computeRanks(entries);
+      const filtered = entries
+        .filter(e => trackFilter === 'ALL' || e.track === trackFilter)
+        .sort((a, b) => b.total - a.total);
+
+      const tbody = document.getElementById('overview-table-body');
+      tbody.innerHTML = filtered.length ? filtered.map(e => `
+        <tr>
+          <td class="py-2.5 px-3 text-center font-bold text-amber-600">${ranks.overallMap[e.memberId]}위</td>
+          <td class="py-2.5 px-3 text-center font-bold text-emerald-600">${ranks.trackMap[e.memberId]}위</td>
+          <td class="py-2.5 px-3 font-mono text-xs">${escapeHtml(e.memberId)}</td>
+          <td class="py-2.5 px-3 font-bold">${escapeHtml(e.name)}</td>
+          <td class="py-2.5 px-3">${escapeHtml(e.track)}</td>
+          <td class="py-2.5 px-3 text-right">${formatScore(e.mc)}</td>
+          <td class="py-2.5 px-3 text-right">${formatScore(e.sa)}</td>
+          <td class="py-2.5 px-3 text-right font-bold text-indigo-700">${formatScore(e.total)}</td>
+          <td class="py-2.5 px-3 text-center">
+            <button onclick="exportPdfReport('${escapeHtml(e.memberId)}', ${scope === 'exam' ? `'${escapeHtml(examSel.value)}'` : 'null'})"
+              class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold">PDF</button>
+          </td>
+        </tr>`).join('') : `<tr><td colspan="9" class="py-8 text-center text-slate-400 text-xs">응시 기록이 없습니다.</td></tr>`;
+    }
+
+    ['overview-scope-select', 'overview-session-select', 'overview-exam-select', 'overview-track-filter']
+      .forEach(id => document.getElementById(id)?.addEventListener('change', renderOverview));
+
+    // =========================================================================
+    // [관리자 탭 3] 점수 직접 입력
+    // =========================================================================
+    function renderDirectEntryControls() {
+      const exSel = document.getElementById('upload-exam-select');
+      const memSel = document.getElementById('direct-member-select');
+      if (!exSel || !memSel) return;
+      const prevEx = exSel.value;
+      const prevMem = memSel.value;
+      exSel.innerHTML = state.exams.map(e => `<option value="${escapeHtml(e.id)}">[${e.year} ${escapeHtml(e.session)}] ${escapeHtml(e.subject)}</option>`).join('') || `<option value="">시험 없음</option>`;
+      memSel.innerHTML = state.members.filter(m => m.role !== 'admin').map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)} (${escapeHtml(m.id)})</option>`).join('') || `<option value="">멤버 없음</option>`;
+      if (prevEx && [...exSel.options].some(o => o.value === prevEx)) exSel.value = prevEx;
+      if (prevMem && [...memSel.options].some(o => o.value === prevMem)) memSel.value = prevMem;
+      renderDirectEntryForm();
+    }
+
+    function renderDirectEntryForm() {
+      const examId = document.getElementById('upload-exam-select').value;
+      const memberId = document.getElementById('direct-member-select').value;
+      const exam = state.exams.find(e => e.id === examId);
+      const emptyEl = document.getElementById('direct-entry-empty');
+      const wrapEl = document.getElementById('direct-entry-form-wrap');
+      if (!exam || !memberId) {
+        emptyEl.classList.remove('hidden');
+        wrapEl.classList.add('hidden');
+        return;
+      }
+      emptyEl.classList.add('hidden');
+      wrapEl.classList.remove('hidden');
+
+      const sc = state.scores.find(s => s.examId === examId && s.memberId === memberId);
+      document.getElementById('direct-mc-inputs').innerHTML = (exam.mcQuestions || []).map((q, i) => `
+        <div class="p-2 bg-slate-50 border border-slate-200 rounded-xl">
+          <label class="block text-[11px] font-bold text-slate-600 mb-1">${q.no}번 (${q.points}점)</label>
+          <input data-mc-idx="${i}" type="text" value="${escapeHtml(sc?.mcAnswers?.[i] ?? '')}" placeholder="정답"
+            class="direct-mc-input w-full px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs font-mono" />
+        </div>`).join('');
+      document.getElementById('direct-sa-inputs').innerHTML = (exam.saQuestions || []).map((q, i) => `
+        <div class="p-2 bg-slate-50 border border-slate-200 rounded-xl">
+          <label class="block text-[11px] font-bold text-slate-600 mb-1">서답 ${q.no} (${q.points}점)</label>
+          <input data-sa-idx="${i}" type="number" step="0.01" min="0" value="${sc?.saScores?.[i] ?? 0}"
+            class="direct-sa-input w-full px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs text-right" />
+        </div>`).join('');
+      updateDirectPreview();
+    }
+
+    function updateDirectPreview() {
+      const exam = state.exams.find(e => e.id === document.getElementById('upload-exam-select').value);
+      if (!exam) return;
+      let mcSum = 0, saSum = 0;
+      document.querySelectorAll('.direct-mc-input').forEach(inp => {
+        const idx = Number(inp.dataset.mcIdx);
+        const q = exam.mcQuestions[idx];
+        const v = inp.value.trim();
+        if (q && v && normalizeAnswerSet(v) === normalizeAnswerSet(q.answer)) mcSum += Number(q.points) || 0;
+      });
+      document.querySelectorAll('.direct-sa-input').forEach(inp => {
+        saSum += Number(inp.value) || 0;
+      });
+      document.getElementById('direct-mc-preview').textContent = `객관식 ${formatScore(mcSum)}점`;
+      document.getElementById('direct-sa-preview').textContent = `서답형 ${formatScore(saSum)}점`;
+      document.getElementById('direct-total-preview').textContent = `${formatScore(mcSum + saSum)}점`;
+    }
+
+    document.getElementById('upload-exam-select')?.addEventListener('change', renderDirectEntryForm);
+    document.getElementById('direct-member-select')?.addEventListener('change', renderDirectEntryForm);
+    document.getElementById('direct-entry-form-wrap')?.addEventListener('input', updateDirectPreview);
+
+    document.getElementById('btn-save-direct-score')?.addEventListener('click', async () => {
+      const examId = document.getElementById('upload-exam-select').value;
+      const memberId = document.getElementById('direct-member-select').value;
+      const exam = state.exams.find(e => e.id === examId);
+      if (!exam || !memberId) return;
+
+      const mcAnswers = [];
+      const saScores = [];
+      let mcTotal = 0, saTotal = 0;
+      document.querySelectorAll('.direct-mc-input').forEach((inp, i) => {
+        const v = inp.value.trim();
+        mcAnswers.push(v);
+        if (v && normalizeAnswerSet(v) === normalizeAnswerSet(exam.mcQuestions[i].answer)) {
+          mcTotal += Number(exam.mcQuestions[i].points) || 0;
+        }
+      });
+      document.querySelectorAll('.direct-sa-input').forEach(inp => {
+        const v = Number(inp.value) || 0;
+        saScores.push(v);
+        saTotal += v;
+      });
+
+      const scoreObj = {
+        id: `${examId}_${memberId}`,
+        examId,
+        memberId,
+        mcAnswers,
+        saScores,
+        mcTotal: Math.round(mcTotal * 100) / 100,
+        saTotal: Math.round(saTotal * 100) / 100,
+        total: Math.round((mcTotal + saTotal) * 100) / 100,
+        updatedAt: Date.now(),
+      };
+      setLoading(true, '점수를 저장하는 중입니다...');
+      try {
+        await gasPost({ action: 'upsert', collection: 'scores', data: scoreObj });
+        await loadAllFromGAS();
+        showToast('점수가 저장되었습니다.', 'success');
+      } catch (err) { console.error(err); showToast('저장 실패', 'error'); }
+      finally { setLoading(false); }
+    });
+
+    document.getElementById('btn-delete-direct-score')?.addEventListener('click', async () => {
+      const examId = document.getElementById('upload-exam-select').value;
+      const memberId = document.getElementById('direct-member-select').value;
+      if (!examId || !memberId) return;
+      setLoading(true, '기록을 삭제하는 중입니다...');
+      try {
+        await gasPost({ action: 'delete', collection: 'scores', id: `${examId}_${memberId}` });
+        await loadAllFromGAS();
+        showToast('미응시 처리(삭제)되었습니다.', 'success');
+      } catch (err) { console.error(err); showToast('삭제 실패', 'error'); }
+      finally { setLoading(false); }
+    });
+
+    // =========================================================================
+    // [관리자 탭 4] 고사/문항 설정
+    // =========================================================================
+    function renderExams() {
+      const container = document.getElementById('exam-list-container');
+      if (!container) return;
+      const groups = {};
+      state.exams.forEach(ex => {
+        const key = `${ex.year}년 ${ex.session}`;
+        if (!groups[key]) groups[key] = [];
+        groups[key].push(ex);
+      });
+      container.innerHTML = Object.keys(groups).length ? Object.entries(groups).map(([title, list]) => `
+        <div class="border border-slate-200 rounded-xl overflow-hidden">
+          <div class="px-3 py-2 bg-slate-100 text-xs font-bold text-slate-700">${escapeHtml(title)} (${list.length})</div>
+          <div class="divide-y divide-slate-100">
+            ${list.map(ex => `
+              <button type="button" onclick="selectExamConfig('${escapeHtml(ex.id)}')"
+                class="w-full text-left px-3 py-2.5 text-xs hover:bg-indigo-50 transition flex items-center justify-between ${state.selectedExamId === ex.id ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-slate-700'}">
+                <span>${escapeHtml(ex.subject)}</span>
+                <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-600">${escapeHtml(ex.track)}</span>
+              </button>`).join('')}
+          </div>
+        </div>`).join('') : `<p class="text-xs text-slate-400 text-center py-6">등록된 시험이 없습니다.</p>`;
+    }
+
+    function selectExamConfig(examId) {
+      state.selectedExamId = examId;
+      renderExams();
+      const ex = state.exams.find(e => e.id === examId);
+      const emptyEl = document.getElementById('exam-config-empty');
+      const editorEl = document.getElementById('exam-config-editor');
+      if (!ex) { emptyEl.classList.remove('hidden'); editorEl.classList.add('hidden'); return; }
+      emptyEl.classList.add('hidden');
+      editorEl.classList.remove('hidden');
+      document.getElementById('config-exam-year').value = ex.year;
+      document.getElementById('config-exam-session').value = ex.session;
+      document.getElementById('config-exam-subject').value = ex.subject;
+      document.getElementById('config-exam-track').value = ex.track;
+      document.getElementById('config-mc-count').value = (ex.mcQuestions || []).length;
+      document.getElementById('config-sa-count').value = (ex.saQuestions || []).length;
+      renderQuestionInputs(ex.mcQuestions || [], ex.saQuestions || []);
+    }
+
+    function renderQuestionInputs(mcList, saList) {
+      document.getElementById('config-mc-list').innerHTML = mcList.map((q, i) => `
+        <div class="flex items-center gap-1.5 p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs">
+          <span class="w-8 font-bold text-slate-600">${i + 1}번</span>
+          <input data-q-mc-pts="${i}" type="number" step="0.01" value="${q.points}" class="w-16 px-1.5 py-1 bg-white border border-slate-200 rounded text-right" placeholder="배점" />
+          <input data-q-mc-ans="${i}" type="text" value="${escapeHtml(q.answer)}" class="flex-1 px-1.5 py-1 bg-white border border-slate-200 rounded font-mono" placeholder="정답" />
+        </div>`).join('');
+      document.getElementById('config-sa-list').innerHTML = saList.map((q, i) => `
+        <div class="flex items-center gap-1.5 p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs">
+          <span class="font-bold text-slate-600">${i + 1}번</span>
+          <input data-q-sa-pts="${i}" type="number" step="0.01" value="${q.points}" class="w-16 px-1.5 py-1 bg-white border border-slate-200 rounded text-right" placeholder="배점" />
+        </div>`).join('');
+    }
+
+    // =========================================================================
+    // [관리자 탭 5] 멤버 계정 관리
+    // =========================================================================
+    function renderMembers() {
+      const tbody = document.getElementById('members-table-body');
+      if (!tbody) return;
+      tbody.innerHTML = state.members.map(m => `
+        <tr>
+          <td class="py-2.5 px-3 font-mono text-xs">${escapeHtml(m.id)}</td>
+          <td class="py-2.5 px-3 font-mono text-xs text-slate-500">${escapeHtml(m.pw)}</td>
+          <td class="py-2.5 px-3 font-bold">${escapeHtml(m.name)}</td>
+          <td class="py-2.5 px-3">${escapeHtml(m.track)}</td>
+          <td class="py-2.5 px-3">${m.role === 'admin' ? '관리자' : '멤버'}</td>
+          <td class="py-2.5 px-3 text-center space-x-1">
+            <button type="button" onclick="openEditMemberModal('${escapeHtml(m.id)}')" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-xs font-bold">수정</button>
+          </td>
+        </tr>`).join('');
+    }
+
+    function openEditMemberModal(memberId) {
+      const m = state.members.find(x => x.id === memberId);
+      if (!m) return;
+      document.getElementById('edit-member-original-id').value = m.id;
+      document.getElementById('edit-member-id').value = m.id;
+      document.getElementById('edit-member-pw').value = m.pw;
+      document.getElementById('edit-member-name').value = m.name;
+      document.getElementById('edit-member-track').value = m.track === '원신' ? '원신' : '일반';
+      document.getElementById('edit-member-modal').classList.remove('hidden');
+    }
+
+    document.getElementById('btn-close-edit-member')?.addEventListener('click', () => document.getElementById('edit-member-modal').classList.add('hidden'));
+    document.getElementById('btn-cancel-edit-member')?.addEventListener('click', () => document.getElementById('edit-member-modal').classList.add('hidden'));
+
+    // =========================================================================
+    // PDF 성적표 다운로드 (다중 페이지 A4 분할 + 조회 기준별 전체/계열 등수 요약)
+    // =========================================================================
+    async function exportPdfReport(memberId, forcedExamId = null) {
+      const member = state.members.find(m => m.id === memberId);
+      if (!member) return;
+
+      const scope = forcedExamId ? 'exam' : document.getElementById('report-scope-select').value;
+      const targetExams = forcedExamId ? state.exams.filter(e => e.id === forcedExamId) : getTargetExamsForReport();
+      const attended = targetExams.filter(ex => hasAnyMarking(state.scores.find(s => s.examId === ex.id && s.memberId === memberId)));
+      if (!attended.length) return showToast('PDF로 내보낼 응시 성적이 없습니다.', 'warning');
+
+      // 조회 기준 라벨 생성
+      let scopeLabel = '';
+      if (scope === 'exam') {
+        const ex = attended[0];
+        scopeLabel = `${ex.year}년 ${ex.session} - ${ex.subject}`;
+      } else if (scope === 'session') {
+        const year = document.getElementById('report-year-select').value;
+        const session = document.getElementById('report-session-select').value;
+        scopeLabel = `${year}년 ${session}`;
+      } else {
+        const year = document.getElementById('report-year-select').value;
+        const half = document.getElementById('report-half-select').value;
+        scopeLabel = `${year}년 ${half}`;
+      }
+
+      setLoading(true, 'PDF 성적표를 생성하는 중입니다...');
+      try {
+        const includeMc = document.getElementById('pdf-include-mc')?.checked ?? true;
+        const includeSa = document.getElementById('pdf-include-sa')?.checked ?? true;
+
+        // 선택된 기준 전체에서의 합산 점수 및 전체/계열 등수 계산
+        let mcSum = 0, saSum = 0, totalSum = 0, mcMaxSum = 0, saMaxSum = 0, totalMaxSum = 0;
+        attended.forEach(ex => {
+          const sc = state.scores.find(s => s.examId === ex.id && s.memberId === memberId);
+          const mx = getExamMax(ex);
+          mcSum += sc.mcTotal; saSum += sc.saTotal; totalSum += sc.total;
+          mcMaxSum += mx.mcMax; saMaxSum += mx.saMax; totalMaxSum += mx.totalMax;
+        });
+        // 핵심 수정: 본인이 응시한 시험(attended)이 아니라 조회 범위 전체 시험(targetExams) 기준으로 모든 멤버 등수 산출
+        const aggEntries = state.members.filter(m => m.role !== 'admin').map(m => {
+          let mTotal = 0, hasScore = false;
+          targetExams.forEach(ex => {
+            const sc = state.scores.find(s => s.examId === ex.id && s.memberId === m.id);
+            if (hasAnyMarking(sc)) { mTotal += Number(sc.total) || 0; hasScore = true; }
+          });
+          return hasScore ? { memberId: m.id, track: m.track, total: mTotal } : null;
+        }).filter(Boolean);
+        const aggRanks = computeRanks(aggEntries);
+        const totalParticipants = aggEntries.length;
+        const trackParticipants = aggEntries.filter(e => e.track === member.track).length;
+        const overallRankText = aggRanks.overallMap[memberId] ? `${aggRanks.overallMap[memberId]}위 / ${totalParticipants}명` : '-';
+        const trackRankText = aggRanks.trackMap[memberId] ? `${aggRanks.trackMap[memberId]}위 / ${trackParticipants}명` : '-';
+        const totalRate = totalMaxSum ? ((totalSum / totalMaxSum) * 100).toFixed(1) : '0.0';
+
+        const detailsHtml = (includeMc || includeSa) ? attended.map(ex => {
+          const mySc = state.scores.find(s => s.examId === ex.id && s.memberId === memberId);
+          if (!mySc) return '';
+
+          const mcHtml = (includeMc && (ex.mcQuestions || []).length > 0) ? `
+            <div style="margin-top: 12px;">
+              <h4 style="font-size: 12px; font-weight: 700; color: #334155; margin: 0 0 6px;">객관식 정오답표</h4>
+              <table style="width:100%; border-collapse:collapse; font-size:11px;">
+                <thead>
+                  <tr style="background:#f8fafc; border-bottom:1px solid #cbd5e1;">
+                    <th style="padding:5px; text-align:center;">번호</th>
+                    <th style="padding:5px; text-align:center;">내 답</th>
+                    <th style="padding:5px; text-align:center;">정답</th>
+                    <th style="padding:5px; text-align:center;">결과</th>
+                    <th style="padding:5px; text-align:right;">배점/획득</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${ex.mcQuestions.map((q, i) => {
+                    const userAns = String(mySc.mcAnswers?.[i] ?? '').trim();
+                    const ok = userAns && normalizeAnswerSet(userAns) === normalizeAnswerSet(q.answer);
+                    return `
+                      <tr style="border-bottom:1px solid #e2e8f0; background:${ok ? '#ffffff' : '#fff1f2'};">
+                        <td style="padding:5px; text-align:center; font-weight:bold;">${q.no}</td>
+                        <td style="padding:5px; text-align:center; font-family:monospace;">${escapeHtml(userAns || '-')}</td>
+                        <td style="padding:5px; text-align:center; font-family:monospace; font-weight:bold; color:#4f46e5;">${escapeHtml(q.answer)}</td>
+                        <td style="padding:5px; text-align:center; font-weight:bold; color:${ok ? '#059669' : '#e11d48'};">${ok ? 'O' : 'X'}</td>
+                        <td style="padding:5px; text-align:right;">${ok ? q.points : 0} / ${q.points}</td>
+                      </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : '';
+
+          const saHtml = (includeSa && (ex.saQuestions || []).length > 0) ? `
+            <div style="margin-top: 12px;">
+              <h4 style="font-size: 12px; font-weight: 700; color: #334155; margin: 0 0 6px;">서답형 문항별 배점표 (정답 미표시)</h4>
+              <table style="width:100%; border-collapse:collapse; font-size:11px;">
+                <thead>
+                  <tr style="background:#f8fafc; border-bottom:1px solid #cbd5e1;">
+                    <th style="padding:5px; text-align:center;">문항</th>
+                    <th style="padding:5px; text-align:right;">만점</th>
+                    <th style="padding:5px; text-align:right;">획득 점수</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${ex.saQuestions.map((q, i) => `
+                    <tr style="border-bottom:1px solid #e2e8f0;">
+                      <td style="padding:5px; text-align:center; font-weight:bold;">서답형 ${q.no}</td>
+                      <td style="padding:5px; text-align:right; color:#64748b;">${q.points}점</td>
+                      <td style="padding:5px; text-align:right; font-weight:bold; color:#6d28d9;">${Number(mySc.saScores?.[i]) || 0}점</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : '';
+
+          if (!mcHtml && !saHtml) return '';
+          return `
+            <div style="margin-top: 20px; padding-top: 12px; border-top: 1px dashed #cbd5e1;">
+              <h3 style="font-size: 13px; font-weight: 800; color: #1e293b; margin: 0;">${ex.year}년 ${escapeHtml(ex.session)} - ${escapeHtml(ex.subject)}</h3>
+              ${mcHtml}
+              ${saHtml}
+            </div>
+          `;
+        }).join('') : '';
+
+        const area = document.getElementById('pdf-render-area');
+        area.innerHTML = `
+          <div style="border-bottom: 3px solid #4f46e5; padding-bottom: 12px; margin-bottom: 20px;">
+            <h1 style="font-size: 22px; font-weight: 800; margin: 0;">DPOC 정기평가고사 성적표</h1>
+            <p style="font-size: 12px; color: #64748b; margin: 4px 0 0;">조회 기준: ${escapeHtml(scopeLabel)} &nbsp;|&nbsp; 발급일: ${new Date().toLocaleDateString('ko-KR')}</p>
+          </div>
+          <div style="display:flex; gap:24px; margin-bottom:16px; font-size:13px;">
+            <div><strong>닉네임:</strong> ${escapeHtml(member.name)}</div>
+            <div><strong>아이디:</strong> ${escapeHtml(member.id)}</div>
+            <div><strong>소속 계열:</strong> ${escapeHtml(member.track)}</div>
+          </div>
+
+          <!-- 조회 기준 종합 성적 및 등수 요약 -->
+          <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; margin-bottom:20px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:12px;">
+            <div>
+              <div style="font-size:10px; color:#64748b; font-weight:700;">종합 총점</div>
+              <div style="font-size:15px; font-weight:800; color:#4338ca; margin-top:2px;">${formatScore(totalSum)} / ${formatScore(totalMaxSum)}</div>
+              <div style="font-size:10px; color:#64748b; margin-top:2px;">객 ${formatScore(mcSum)}/${formatScore(mcMaxSum)} · 서 ${formatScore(saSum)}/${formatScore(saMaxSum)}</div>
+            </div>
+            <div>
+              <div style="font-size:10px; color:#64748b; font-weight:700;">종합 득점률</div>
+              <div style="font-size:15px; font-weight:800; color:#0f172a; margin-top:2px;">${totalRate}%</div>
+            </div>
+            <div>
+              <div style="font-size:10px; color:#059669; font-weight:700;">계열 등수 (${escapeHtml(member.track)})</div>
+              <div style="font-size:15px; font-weight:800; color:#047857; margin-top:2px;">${trackRankText}</div>
+            </div>
+            <div>
+              <div style="font-size:10px; color:#d97706; font-weight:700;">전체 등수</div>
+              <div style="font-size:15px; font-weight:800; color:#b45309; margin-top:2px;">${overallRankText}</div>
+            </div>
+          </div>
+
+          <table style="width:100%; border-collapse:collapse; font-size:12px;">
+            <thead>
+              <tr style="background:#f1f5f9; border-bottom:2px solid #cbd5e1;">
+                <th style="padding:8px; text-align:left;">연도/고사</th>
+                <th style="padding:8px; text-align:left;">시험명</th>
+                <th style="padding:8px; text-align:right;">객관식</th>
+                <th style="padding:8px; text-align:right;">서답형</th>
+                <th style="padding:8px; text-align:right;">총점</th>
+                <th style="padding:8px; text-align:center;">계열 등수</th>
+                <th style="padding:8px; text-align:center;">전체 등수</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${attended.map(ex => {
+                const exScores = state.scores.filter(s => s.examId === ex.id && hasAnyMarking(s));
+                const ranks = computeRanks(exScores.map(sc => ({ memberId: sc.memberId, track: state.members.find(m => m.id === sc.memberId)?.track || '기타', total: sc.total })));
+                const mySc = exScores.find(s => s.memberId === memberId);
+                const mx = getExamMax(ex);
+                return `
+                  <tr style="border-bottom:1px solid #e2e8f0;">
+                    <td style="padding:8px;">${ex.year}년 ${escapeHtml(ex.session)}</td>
+                    <td style="padding:8px; font-weight:bold;">${escapeHtml(ex.subject)}</td>
+                    <td style="padding:8px; text-align:right;">${formatScore(mySc.mcTotal)}/${formatScore(mx.mcMax)}</td>
+                    <td style="padding:8px; text-align:right;">${formatScore(mySc.saTotal)}/${formatScore(mx.saMax)}</td>
+                    <td style="padding:8px; text-align:right; font-weight:bold; color:#4338ca;">${formatScore(mySc.total)}/${formatScore(mx.totalMax)}</td>
+                    <td style="padding:8px; text-align:center;">${ranks.trackMap[memberId]}위</td>
+                    <td style="padding:8px; text-align:center;">${ranks.overallMap[memberId]}위</td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+          ${detailsHtml}
+        `;
+
+        const canvas = await html2canvas(area, { scale: 2, backgroundColor: '#ffffff' });
+        const imgData = canvas.toDataURL('image/png');
+        const pdf = new window.jspdf.jsPDF('p', 'mm', 'a4');
+        const pageW = pdf.internal.pageSize.getWidth();
+        const pageH = pdf.internal.pageSize.getHeight();
+        const margin = 10;
+        const imgW = pageW - margin * 2;
+        const imgH = (canvas.height * imgW) / canvas.width;
+        const usableH = pageH - margin * 2;
+
+        let heightLeft = imgH;
+        let position = margin;
+
+        pdf.addImage(imgData, 'PNG', margin, position, imgW, imgH);
+        heightLeft -= usableH;
+
+        while (heightLeft > 0) {
+          position = heightLeft - imgH + margin;
+          pdf.addPage();
+          pdf.addImage(imgData, 'PNG', margin, position, imgW, imgH);
+          heightLeft -= usableH;
+        }
+
+        const safeScope = scopeLabel.replace(/[^\w가-힣-]+/g, '_');
+        pdf.save(`성적표_${member.name}_${safeScope}.pdf`);
+        showToast('PDF 성적표가 다운로드되었습니다.', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('PDF 생성 중 오류가 발생했습니다.', 'error');
+      } finally { setLoading(false); }
+    }
+
+    document.getElementById('btn-export-pdf').addEventListener('click', () => {
+      const targetId = state.currentUser?.role === 'admin'
+        ? document.getElementById('report-member-select').value
+        : state.currentUser?.id;
+      if (targetId) exportPdfReport(targetId);
+    });
+
+    // 앱 초기화
+    window.addEventListener('load', async () => {
+      setLoading(true, '서버 데이터를 불러오는 중입니다...');
+      try { await loadAllFromGAS(); }
+      catch (err) {
+        console.error(err);
+        state.members = [{ id: 'admin', pw: 'admin123', name: '관리자', role: 'admin', track: '관리자' }];
+      } finally {
+        setLoading(false);
+        document.getElementById('login-view').classList.remove('hidden');
+      }
+    });
+  </script>
+</body>
+</html>
